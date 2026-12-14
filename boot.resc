@@ -1,4 +1,4 @@
-:name: nanowatch-p0
+:name: nanowatch-p1
 using sysbus
 mach create "nanowatch"
 machine LoadPlatformDescription @/content/tools/renode/platforms/cpus/nrf52840.repl
@@ -7,5 +7,5 @@ machine LoadPlatformDescriptionFromString "console: UART.SemihostingUart @ semih
 sysbus.cpu.semihosting.console CreateFileBackend @/content/nanowatch/console.log true
 sysbus LoadELF @/content/nanowatch/firmware/target/thumbv7em-none-eabihf/release/nanowatch-fw
 start
-sleep 2
+sleep 3
 quit

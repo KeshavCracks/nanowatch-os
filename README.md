@@ -5,7 +5,7 @@ tickless sleep) designed around a strict 64 KB RAM budget — plus an "agent
 link" that turns the watch into a physical control surface for a coding agent
 (opencode / Claude Code) running on a PC.
 
-> Status: **Phase 0 complete** — the kernel boots on an emulated nRF52840.
+> Status: **Phase 1 complete** — a tickless microkernel runs on an emulated nRF52840.
 
 ## Phase 0 results
 
@@ -61,7 +61,7 @@ console.log      captured boot output
 | Phase | Goal |
 |---|---|
 | P0 ✅ | Toolchain, Renode, booting kernel, size baseline |
-| P1 | Microkernel core: scheduler, async executor, tickless sleep |
+| P1 ✅ | Microkernel core: static task table, one-shot SysTick scheduler, WFI idle, IPC channel |
 | P2 | Display driver + watchface, headless frame capture |
 | P3 | BLE/WebSocket agent link + PC bridge |
 | P4 | Tap-to-approve agent actions (hero demo) |
@@ -75,3 +75,15 @@ console.log      captured boot output
 - Dirty-rectangle rendering; no full RGB565 framebuffer.
 - Tickless: sleep until the next timer/interrupt.
 - Every dependency must justify its flash + RAM cost.
+
+## Phase 1 — microkernel core (complete)
+
+| Metric | Value |
+|---|---|
+| Virtual Time | 3000 ms |
+| Task Switches | 26 |
+| Idle Sleeps | 12 |
+| Timer Wakeups | 12 |
+| Ipc Messages | 5 |
+| Flash | 4480 B (4.38 KB) |
+| Static RAM | 32 B |

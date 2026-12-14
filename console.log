@@ -1,3 +1,35 @@
-[nanowatch] boot ok
-[nanowatch] core: Cortex-M4F simulated
-[nanowatch] phase: P0 hello-world
+[kernel] NanoWatch microkernel v0.1
+[kernel] scheduler: 4 static tasks, tickless idle
+[kernel] timer: SysTick @ 64 MHz, one-shot
+[heartbeat] tick 250 ms
+[heartbeat] tick 500 ms
+[sensor] hr=63 -> ipc
+[ui] rx hr=63
+[agent] request: approve tool call #1
+[heartbeat] tick 750 ms
+[heartbeat] tick 1000 ms
+[sensor] hr=64 -> ipc
+[ui] rx hr=64
+[heartbeat] tick 1250 ms
+[heartbeat] tick 1500 ms
+[sensor] hr=65 -> ipc
+[ui] rx hr=65
+[agent] approved from wrist -> executing
+[heartbeat] tick 1750 ms
+[heartbeat] tick 2000 ms
+[sensor] hr=66 -> ipc
+[ui] rx hr=66
+[heartbeat] tick 2250 ms
+[heartbeat] tick 2500 ms
+[sensor] hr=67 -> ipc
+[ui] rx hr=67
+[agent] done: 3 files changed
+[heartbeat] tick 2750 ms
+[kernel] ===== P1 summary =====
+[kernel] virtual time     : 3000 ms
+[kernel] task switches    : 26
+[kernel] idle sleeps      : 12
+[kernel] timer wakeups    : 12
+[kernel] ipc messages     : 5
+[kernel] tasks            : 4 static
+[kernel] =====================
