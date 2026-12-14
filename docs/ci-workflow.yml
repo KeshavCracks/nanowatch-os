@@ -1,0 +1,16 @@
+name: ci
+on:
+  push:
+  pull_request:
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: thumbv7em-none-eabihf
+      - name: Build firmware
+        run: cargo build --release --manifest-path firmware/Cargo.toml
+      - name: Flash / RAM budget
+        run: python3 tools/size.py firmware/target/thumbv7em-none-eabihf/release/nanowatch-fw --max-flash 16384 --max-ram 8192
