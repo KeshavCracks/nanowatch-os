@@ -5,7 +5,7 @@ tickless sleep) designed around a strict 64 KB RAM budget — plus an "agent
 link" that turns the watch into a physical control surface for a coding agent
 (opencode / Claude Code) running on a PC.
 
-> Status: **Phase 1 complete** — a tickless microkernel runs on an emulated nRF52840.
+> Status: **Phase 2 complete** — the kernel renders its own 240x240 watch UI on an emulated nRF52840.
 
 ## Phase 0 results
 
@@ -62,7 +62,7 @@ console.log      captured boot output
 |---|---|
 | P0 ✅ | Toolchain, Renode, booting kernel, size baseline |
 | P1 ✅ | Microkernel core: static task table, one-shot SysTick scheduler, WFI idle, IPC channel |
-| P2 | Display driver + watchface, headless frame capture |
+| P2 ✅ | Firmware-rendered 240x240 1-bit watch UI, headless frame capture |
 | P3 | BLE/WebSocket agent link + PC bridge |
 | P4 | Tap-to-approve agent actions (hero demo) |
 | P5 | WASM app sandbox + install-from-watch |
@@ -86,4 +86,19 @@ console.log      captured boot output
 | Timer Wakeups | 12 |
 | Ipc Messages | 5 |
 | Flash | 4480 B (4.38 KB) |
+| Static RAM | 32 B |
+
+## Watch UI (P2)
+
+![NanoWatch UI](p2-watch-demo.gif)
+
+The kernel renders a 240x240 1-bit framebuffer with a built-in 5x7 font and streams
+three frames over semihosting as the agent state changes. The GIF is composited from
+those firmware-rendered frames.
+
+| Metric | Value |
+|---|---|
+| Frame size | 7200 B (1-bit) |
+| Frames captured | 3 |
+| Flash | 7148 B |
 | Static RAM | 32 B |
