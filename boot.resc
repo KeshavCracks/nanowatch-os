@@ -1,0 +1,11 @@
+:name: nanowatch-p0
+using sysbus
+mach create "nanowatch"
+machine LoadPlatformDescription @/content/tools/renode/platforms/cpus/nrf52840.repl
+machine LoadPlatformDescriptionFromString "semihosting: CPU.SemihostingHandler @ cpu"
+machine LoadPlatformDescriptionFromString "console: UART.SemihostingUart @ semihosting .InputOutputError"
+sysbus.cpu.semihosting.console CreateFileBackend @/content/nanowatch/console.log true
+sysbus LoadELF @/content/nanowatch/firmware/target/thumbv7em-none-eabihf/release/nanowatch-fw
+start
+sleep 2
+quit
