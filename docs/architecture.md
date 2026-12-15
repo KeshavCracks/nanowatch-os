@@ -37,7 +37,7 @@
 
 | Region | Budget | P4 actual |
 |---|---|---|
-| Flash (vector + text + rodata) | 16 KB | 16220 B |
+| Flash (vector + text + rodata) | 16 KB | 16240 B |
 | Static RAM (.data + .bss) | 8 KB | 704 B |
 | Framebuffer | 7200 B | 7200 B (stack) |
 | Task table | 5 x ~20 B | ~100 B |
@@ -45,7 +45,7 @@
 The framebuffer is a 240x240 1-bit canvas: 30 bytes per row, 7200 bytes total.
 There is no RGB565 backbuffer and no heap. Static RAM is dominated by the UARTE
 RX DMA ring (512 B) and TX buffer (160 B), plus the protocol frame buffer.
-Flash is close to the 16 KB ceiling (164 B headroom at P4), enforced by
+Flash is close to the 16 KB ceiling (144 B headroom at P4), enforced by
 `tools/size.py`.
 
 ## Display pipeline

@@ -33,7 +33,7 @@ More detail: [docs/architecture.md](docs/architecture.md) and [docs/protocol.md]
 
 | Metric | Value |
 |---|---|
-| Flash | 16220 B (budget 16384 B, 164 B headroom) |
+| Flash | 16240 B (budget 16384 B, 144 B headroom) |
 | Static RAM | 704 B (budget 8192 B) |
 | Framebuffer | 7200 B (1-bit, stack) |
 | Tasks | 5 static |
@@ -64,14 +64,14 @@ More detail: [docs/architecture.md](docs/architecture.md) and [docs/protocol.md]
     [ui] frame screen=APPROVED hr=63
     ...
     [link] rx result #1 ok=true 'WROTE 1 FILE'
-    [ui] frame screen=DONE hr=63
+    [ui] frame screen=DONE hr=65
     ...
     [link] rx tool_request #2 tool=1 'WRITE rejected.txt'
-    [ui] frame screen=PENDING hr=64
+    [ui] frame screen=PENDING hr=75
     ...
-    [link] tx 6 seq=5 bytes=31
+    [link] tx 6 seq=10 bytes=31
     [input] wrist tap: REJECT req #2 -> tx
-    [ui] frame screen=REJECTED hr=65
+    [ui] frame screen=REJECTED hr=76
 
 Firmware-rendered approval screen (decoded from `console.log`):
 
