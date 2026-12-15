@@ -13,6 +13,7 @@ import argparse
 import collections
 import errno
 import os
+import re
 import select
 import shutil
 import socket
@@ -119,12 +120,18 @@ class MonitorClient:
         self.timeout = timeout
         self._read_until_prompt(timeout)
 
+    # Renode's monitor prompt changes with the current machine: "(monitor) " before a machine
+    # exists, then "(nanowatch) " etc. Match any "(name) " prompt at the end of the buffer.
+    _PROMPT_RE = re.compile(rb"\([A-Za-z0-9_.-]+\) $")
+
     def _read_until_prompt(self, timeout: float) -> str:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            if b"(monitor) " in self.buf:
-                idx = self.buf.find(b"(monitor) ")
-                out, self.buf = self.buf[:idx], self.buf[idx + len(b"(monitor) ") :]
+            matches = list(self._PROMPT_RE.finditer(self.buf))
+            if matches:
+                m = matches[-1]
+                out = self.buf[: m.start()]
+                self.buf = self.buf[m.end() :]
                 return _strip_telnet(out).decode("utf-8", "replace")
             try:
                 chunk = self.sock.recv(4096)
