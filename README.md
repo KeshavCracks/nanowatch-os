@@ -33,7 +33,7 @@ More detail: [docs/architecture.md](docs/architecture.md) and [docs/protocol.md]
 
 | Metric | Value |
 |---|---|
-| Flash | 16296 B (budget 16384 B, 88 B headroom) |
+| Flash | 16220 B (budget 16384 B, 164 B headroom) |
 | Static RAM | 704 B (budget 8192 B) |
 | Framebuffer | 7200 B (1-bit, stack) |
 | Tasks | 5 static |
@@ -59,19 +59,19 @@ More detail: [docs/architecture.md](docs/architecture.md) and [docs/protocol.md]
     [link] rx tool_request #1 tool=1 'WRITE approved.txt'
     [ui] frame screen=PENDING hr=63
     ...
-    [link] tx 6 seq=4 bytes=31
+    [link] tx 6 seq=2 bytes=31
     [input] wrist tap: APPROVE req #1 -> tx
-    [ui] frame screen=APPROVED hr=64
+    [ui] frame screen=APPROVED hr=63
     ...
     [link] rx result #1 ok=true 'WROTE 1 FILE'
-    [ui] frame screen=DONE hr=69
+    [ui] frame screen=DONE hr=63
     ...
     [link] rx tool_request #2 tool=1 'WRITE rejected.txt'
-    [ui] frame screen=PENDING hr=74
+    [ui] frame screen=PENDING hr=64
     ...
-    [link] tx 6 seq=11 bytes=31
+    [link] tx 6 seq=5 bytes=31
     [input] wrist tap: REJECT req #2 -> tx
-    [ui] frame screen=REJECTED hr=75
+    [ui] frame screen=REJECTED hr=65
 
 ## Reproduce
 

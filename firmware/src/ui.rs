@@ -55,7 +55,7 @@ pub fn render(screen: Screen, now_ms: u32, hr: u8, text: &str) {
     c.rect(20, 120, 200, 102, true);
 
     let (title, footer, linked) = match screen {
-        Screen::Boot => ("NO LINK", "WAITING FOR BRIDGE", false),
+        Screen::Boot => ("NO LINK", "HMAC-SHA256-128", false),
         Screen::Idle => ("AGENT IDLE", "HMAC LINK OK", true),
         Screen::Pending => ("APPROVE?", "SW1=OK  SW2=NO", true),
         Screen::Approved => ("APPROVED", "EXECUTING ON PC", true),
