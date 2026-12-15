@@ -1,23 +1,36 @@
 #![no_std]
 #![no_main]
 
-use core::fmt::Write;
+mod font;
+mod ui;
+mod uart;
+
+use core::ptr::{read_volatile, write_volatile};
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use cortex_m::asm;
 use cortex_m::peripheral::syst::SystClkSource;
 use cortex_m::peripheral::SYST;
 use cortex_m_rt::{entry, exception};
-use cortex_m_semihosting::{hio, hprintln};
+use cortex_m_semihosting::hprintln;
+use nanowatch_proto::{self as proto, Message};
 use panic_halt as _;
+
+use ui::Screen;
 
 const CYCLES_PER_MS: u32 = 64_000;
 const MAX_DELTA_MS: u32 = 260;
-const RUN_MS: u32 = 3_000;
 const CHAN_CAP: usize = 8;
-const W: usize = 240;
-const H: usize = 240;
-const FB_BYTES: usize = W * H / 8;
+
+/// Demo pre-shared key. A production build would provision this in a secure element.
+const LINK_KEY: proto::Key = *b"nanowatch-demo!!";
+
+const REQ_TEXT_MAX: usize = 48;
+const STATUS_TEXT_MAX: usize = 40;
+const HR_SAMPLE_PERIOD_MS: u32 = 500;
+const LINK_POLL_MS: u32 = 20;
+const HELLO_RETRY_MS: u32 = 500;
+const STATUS_PERIOD_MS: u32 = 1_000;
 
 static NOW_MS: AtomicU32 = AtomicU32::new(0);
 static ARMED_MS: AtomicU32 = AtomicU32::new(0);
@@ -89,6 +102,7 @@ enum Kind {
     Sensor,
     Ui,
     Agent,
+    Link,
 }
 
 struct Task {
@@ -105,191 +119,335 @@ impl Task {
     }
 }
 
-fn glyph(c: char) -> [u8; 5] {
-    match c {
-        ' ' => [0x00, 0x00, 0x00, 0x00, 0x00],
-        '0' => [0x3E, 0x51, 0x49, 0x45, 0x3E],
-        '1' => [0x00, 0x42, 0x7F, 0x40, 0x00],
-        '2' => [0x42, 0x61, 0x51, 0x49, 0x46],
-        '3' => [0x21, 0x41, 0x45, 0x4B, 0x31],
-        '4' => [0x18, 0x14, 0x12, 0x7F, 0x10],
-        '5' => [0x27, 0x45, 0x45, 0x45, 0x39],
-        '6' => [0x3C, 0x4A, 0x49, 0x49, 0x30],
-        '7' => [0x01, 0x71, 0x09, 0x05, 0x03],
-        '8' => [0x36, 0x49, 0x49, 0x49, 0x36],
-        '9' => [0x06, 0x49, 0x49, 0x29, 0x1E],
-        ':' => [0x00, 0x36, 0x36, 0x00, 0x00],
-        'A' => [0x7E, 0x11, 0x11, 0x11, 0x7E],
-        'B' => [0x7F, 0x49, 0x49, 0x49, 0x36],
-        'C' => [0x3E, 0x41, 0x41, 0x41, 0x22],
-        'D' => [0x7F, 0x41, 0x41, 0x22, 0x1C],
-        'E' => [0x7F, 0x49, 0x49, 0x49, 0x41],
-        'F' => [0x7F, 0x09, 0x09, 0x09, 0x01],
-        'G' => [0x3E, 0x41, 0x49, 0x49, 0x7A],
-        'H' => [0x7F, 0x08, 0x08, 0x08, 0x7F],
-        'I' => [0x00, 0x41, 0x7F, 0x41, 0x00],
-        'J' => [0x20, 0x40, 0x41, 0x3F, 0x01],
-        'K' => [0x7F, 0x08, 0x14, 0x22, 0x41],
-        'L' => [0x7F, 0x40, 0x40, 0x40, 0x40],
-        'M' => [0x7F, 0x02, 0x0C, 0x02, 0x7F],
-        'N' => [0x7F, 0x04, 0x08, 0x10, 0x7F],
-        'O' => [0x3E, 0x41, 0x41, 0x41, 0x3E],
-        'P' => [0x7F, 0x09, 0x09, 0x09, 0x06],
-        'Q' => [0x3E, 0x41, 0x51, 0x21, 0x5E],
-        'R' => [0x7F, 0x09, 0x19, 0x29, 0x46],
-        'S' => [0x46, 0x49, 0x49, 0x49, 0x31],
-        'T' => [0x01, 0x01, 0x7F, 0x01, 0x01],
-        'U' => [0x3F, 0x40, 0x40, 0x40, 0x3F],
-        'V' => [0x1F, 0x20, 0x40, 0x20, 0x1F],
-        'W' => [0x3F, 0x40, 0x38, 0x40, 0x3F],
-        'X' => [0x63, 0x14, 0x08, 0x14, 0x63],
-        'Y' => [0x07, 0x08, 0x70, 0x08, 0x07],
-        'Z' => [0x61, 0x51, 0x49, 0x45, 0x43],
-        '?' => [0x02, 0x01, 0x51, 0x09, 0x06],
-        '#' => [0x14, 0x7F, 0x14, 0x7F, 0x14],
-        '-' => [0x08, 0x08, 0x08, 0x08, 0x08],
-        '.' => [0x00, 0x60, 0x60, 0x00, 0x00],
-        '!' => [0x00, 0x00, 0x5F, 0x00, 0x00],
-        '/' => [0x20, 0x10, 0x08, 0x04, 0x02],
-        '+' => [0x08, 0x08, 0x3E, 0x08, 0x08],
-        _ => [0x00, 0x00, 0x00, 0x00, 0x00],
+fn copy_text(dst: &mut [u8], len: &mut usize, s: &str) {
+    *len = 0;
+    for ch in s.chars() {
+        let cl = ch.len_utf8();
+        if *len + cl > dst.len() {
+            break;
+        }
+        let mut tmp = [0u8; 4];
+        let enc = ch.encode_utf8(&mut tmp).as_bytes();
+        dst[*len..*len + cl].copy_from_slice(enc);
+        *len += cl;
     }
 }
 
-struct Canvas {
-    buf: [u8; FB_BYTES],
+struct App {
+    uart: uart::Uart,
+    tx_seq: u32,
+    rx_seq_last: u32,
+    frame: [u8; proto::MAX_FRAME],
+    frame_len: usize,
+    connected: bool,
+    screen: Screen,
+    hr: u8,
+    battery: u8,
+    req_id: u32,
+    pending_req: bool,
+    text: [u8; REQ_TEXT_MAX],
+    text_len: usize,
+    status_text: [u8; STATUS_TEXT_MAX],
+    status_len: usize,
+    buttons_prev: u8,
+    next_hello_ms: u32,
+    next_status_ms: u32,
+    frames: u32,
 }
 
-impl Canvas {
+impl App {
     fn new() -> Self {
-        Self { buf: [0; FB_BYTES] }
+        let uart = uart::Uart::init();
+        // P0.11 / P0.12 as plain inputs (SW1 = approve, SW2 = reject).
+        unsafe {
+            write_volatile(0x5000_072C as *mut u32, 0); // PIN_CNF[11]
+            write_volatile(0x5000_0730 as *mut u32, 0); // PIN_CNF[12]
+        }
+        Self {
+            uart,
+            tx_seq: 0,
+            rx_seq_last: 0,
+            frame: [0; proto::MAX_FRAME],
+            frame_len: 0,
+            connected: false,
+            screen: Screen::Boot,
+            hr: 63,
+            battery: 87,
+            req_id: 0,
+            pending_req: false,
+            text: [0; REQ_TEXT_MAX],
+            text_len: 0,
+            status_text: [0; STATUS_TEXT_MAX],
+            status_len: 0,
+            buttons_prev: 0,
+            next_hello_ms: 20,
+            next_status_ms: 0,
+            frames: 0,
+        }
     }
-    fn px(&mut self, x: i32, y: i32, on: bool) {
-        if x < 0 || y < 0 || x >= W as i32 || y >= H as i32 {
+
+    fn text_str(&self) -> &str {
+        core::str::from_utf8(&self.text[..self.text_len]).unwrap_or("")
+    }
+
+    fn status_text_str(&self) -> &str {
+        core::str::from_utf8(&self.status_text[..self.status_len]).unwrap_or("")
+    }
+
+    fn state_code(&self) -> u8 {
+        match self.screen {
+            Screen::Boot => 0,
+            Screen::Idle => 0,
+            Screen::Pending => 1,
+            Screen::Approved => 2,
+            Screen::Rejected => 3,
+            Screen::Done => 4,
+            Screen::Failed => 5,
+        }
+    }
+
+    fn render(&mut self, now: u32) {
+        let body = match self.screen {
+            Screen::Boot => "",
+            Screen::Idle => self.status_text_str(),
+            _ => self.text_str(),
+        };
+        self.frames += 1;
+        ui::render(self.screen, now, self.hr, body);
+    }
+
+    fn send(&mut self, msg: &Message) {
+        self.tx_seq = self.tx_seq.wrapping_add(1);
+        if self.tx_seq == 0 {
+            self.tx_seq = 1;
+        }
+        let mut frame = [0u8; proto::MAX_FRAME];
+        match proto::write_frame(&LINK_KEY, self.tx_seq, msg, &mut frame) {
+            Ok(n) => {
+                self.uart.write(&frame[..n]);
+                hprintln!("[link] tx {} seq={} bytes={}", msg.kind(), self.tx_seq, n);
+            }
+            Err(_) => hprintln!("[link] tx encode error"),
+        }
+    }
+
+    fn send_status(&mut self) {
+        let state = self.state_code();
+        let text = match self.screen {
+            Screen::Pending => "APPROVAL NEEDED",
+            Screen::Approved => "EXECUTING",
+            Screen::Rejected => "REJECTED",
+            Screen::Done => "COMPLETED",
+            Screen::Failed => "FAILED",
+            _ => "READY",
+        };
+        let msg = Message::Status {
+            battery: self.battery,
+            hr: self.hr,
+            state,
+            text,
+        };
+        self.send(&msg);
+    }
+
+    // ----- receive path -------------------------------------------------
+
+    fn poll_link(&mut self, now: u32) {
+        while let Some(b) = self.uart.read_byte() {
+            self.feed_byte(b, now);
+        }
+    }
+
+    fn feed_byte(&mut self, b: u8, now: u32) {
+        if self.frame_len == 0 {
+            if b == proto::MAGIC[0] {
+                self.frame[0] = b;
+                self.frame_len = 1;
+            }
             return;
         }
-        let idx = y as usize * W + x as usize;
-        let byte = idx >> 3;
-        let bit = 7 - (idx & 7);
-        if on {
-            self.buf[byte] |= 1 << bit;
-        } else {
-            self.buf[byte] &= !(1 << bit);
-        }
-    }
-    fn fill(&mut self, x: i32, y: i32, w: i32, h: i32, on: bool) {
-        let mut yy = y;
-        while yy < y + h {
-            let mut xx = x;
-            while xx < x + w {
-                self.px(xx, yy, on);
-                xx += 1;
+        if self.frame_len == 1 {
+            if b == proto::MAGIC[1] {
+                self.frame[1] = b;
+                self.frame_len = 2;
+            } else if b != proto::MAGIC[0] {
+                self.frame_len = 0;
             }
-            yy += 1;
+            return;
         }
-    }
-    fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, on: bool) {
-        let mut xx = x;
-        while xx < x + w {
-            self.px(xx, y, on);
-            self.px(xx, y + h - 1, on);
-            xx += 1;
+        if self.frame_len >= proto::MAX_FRAME {
+            self.frame_len = 0;
+            return;
         }
-        let mut yy = y;
-        while yy < y + h {
-            self.px(x, yy, on);
-            self.px(x + w - 1, yy, on);
-            yy += 1;
+        self.frame[self.frame_len] = b;
+        self.frame_len += 1;
+        if self.frame_len < proto::HEADER_LEN {
+            return;
         }
-    }
-    fn text(&mut self, x: i32, y: i32, s: &str, scale: i32, on: bool) {
-        let mut cx = x;
-        for ch in s.chars() {
-            let g = glyph(ch);
-            let mut col = 0;
-            while col < 5 {
-                let bits = g[col];
-                let mut row = 0;
-                while row < 7 {
-                    if (bits >> row) & 1 == 1 {
-                        self.fill(cx + col as i32 * scale, y + row as i32 * scale, scale, scale, on);
-                    }
-                    row += 1;
+        match proto::frame_len_from_header(&self.frame[..proto::HEADER_LEN]) {
+            Ok(total) => {
+                if self.frame_len == total {
+                    let len = self.frame_len;
+                    self.frame_len = 0;
+                    let mut copy = [0u8; proto::MAX_FRAME];
+                    copy[..len].copy_from_slice(&self.frame[..len]);
+                    self.handle_frame(&copy[..len], now);
+                } else if self.frame_len > total {
+                    self.frame_len = 0;
                 }
-                col += 1;
             }
-            cx += 6 * scale;
+            Err(_) => {
+                hprintln!("[link] bad header, resync");
+                self.frame_len = 0;
+                if b == proto::MAGIC[0] {
+                    self.frame[0] = b;
+                    self.frame_len = 1;
+                }
+            }
         }
     }
-    fn text_width(s: &str, scale: i32) -> i32 {
-        s.chars().count() as i32 * 6 * scale - scale
-    }
-    fn text_center(&mut self, y: i32, s: &str, scale: i32, on: bool) {
-        let x = (W as i32 - Self::text_width(s, scale)) / 2;
-        self.text(x, y, s, scale, on);
-    }
-    fn dump(&self) {
-        let mut out = match hio::hstdout() {
-            Ok(s) => s,
-            Err(_) => return,
+
+    fn handle_frame(&mut self, frame: &[u8], now: u32) {
+        let (seq, msg) = match proto::parse_frame(&LINK_KEY, frame) {
+            Ok(v) => v,
+            Err(_) => {
+                hprintln!("[link] rx rejected: bad hmac or payload");
+                return;
+            }
         };
-        let _ = out.write_str("---FRAME---\n");
-        let hex = b"0123456789abcdef";
-        let mut line = [0u8; 65];
-        let mut i = 0;
-        while i < self.buf.len() {
-            let n = if self.buf.len() - i < 32 { self.buf.len() - i } else { 32 };
-            let mut o = 0;
-            let mut j = 0;
-            while j < n {
-                let b = self.buf[i + j];
-                line[o] = hex[(b >> 4) as usize];
-                line[o + 1] = hex[(b & 0x0F) as usize];
-                o += 2;
-                j += 1;
+        let expected = if self.rx_seq_last == 0 {
+            seq.max(1)
+        } else {
+            self.rx_seq_last.wrapping_add(1)
+        };
+        if seq == 0 || seq != expected {
+            hprintln!(
+                "[link] rx rejected: seq={} expected={} (replay/out-of-order)",
+                seq,
+                expected
+            );
+            return;
+        }
+        self.rx_seq_last = seq;
+
+        match msg {
+            Message::Hello { ver, caps, name } => {
+                if ver != proto::VERSION {
+                    hprintln!("[link] hello rejected: version {}", ver);
+                    return;
+                }
+                hprintln!("[link] rx hello name={} caps=0x{:04x} seq={}", name, caps, seq);
+                if !self.connected {
+                    self.connected = true;
+                    self.screen = Screen::Idle;
+                    copy_text(&mut self.status_text, &mut self.status_len, "LINKED, AGENT READY");
+                    hprintln!("[link] secure channel established: hmac-sha256-128, strict seq");
+                    self.send_status();
+                    self.render(now);
+                }
             }
-            line[o] = b'\n';
-            if let Ok(s) = core::str::from_utf8(&line[..o + 1]) {
-                let _ = out.write_str(s);
+            Message::Status { battery, hr, state, text } => {
+                self.battery = battery;
+                self.hr = hr;
+                hprintln!("[link] rx status battery={} hr={} state={} '{}'", battery, hr, state, text);
             }
-            i += n;
+            Message::Prompt { text } => {
+                hprintln!("[link] rx prompt '{}'", text);
+                copy_text(&mut self.status_text, &mut self.status_len, text);
+                if self.screen == Screen::Idle {
+                    self.render(now);
+                }
+            }
+            Message::StreamDelta { text } => {
+                hprintln!("[link] rx delta '{}'", text);
+            }
+            Message::ToolRequest { req_id, tool, text } => {
+                self.req_id = req_id;
+                self.pending_req = true;
+                copy_text(&mut self.text, &mut self.text_len, text);
+                self.screen = Screen::Pending;
+                hprintln!("[link] rx tool_request #{} tool={} '{}'", req_id, tool, text);
+                self.render(now);
+            }
+            Message::Result { req_id, ok, text } => {
+                hprintln!("[link] rx result #{} ok={} '{}'", req_id, ok, text);
+                if req_id != self.req_id {
+                    hprintln!("[link] result for unknown request ignored");
+                    return;
+                }
+                if self.screen == Screen::Rejected {
+                    return;
+                }
+                copy_text(&mut self.text, &mut self.text_len, text);
+                self.screen = if ok { Screen::Done } else { Screen::Failed };
+                self.pending_req = false;
+                self.render(now);
+            }
+            Message::Approve { req_id, decision } => {
+                hprintln!("[link] rx approve #{} decision={} (ignored on watch)", req_id, decision);
+            }
+            Message::Ack { ack_seq } => {
+                hprintln!("[link] rx ack {}", ack_seq);
+            }
+        }
+    }
+
+    // ----- wrist input --------------------------------------------------
+
+    fn decide(&mut self, decision: u8, now: u32) {
+        self.pending_req = false;
+        let req_id = self.req_id;
+        let msg = Message::Approve { req_id, decision };
+        self.send(&msg);
+        if decision == proto::decision::APPROVE {
+            self.screen = Screen::Approved;
+            hprintln!("[input] wrist tap: APPROVE req #{} -> tx", req_id);
+        } else {
+            self.screen = Screen::Rejected;
+            hprintln!("[input] wrist tap: REJECT req #{} -> tx", req_id);
+        }
+        self.render(now);
+    }
+
+    fn poll_buttons(&mut self, now: u32) {
+        let in_reg = unsafe { read_volatile(0x5000_0510 as *const u32) }; // GPIO0 IN
+        let pressed = (((in_reg >> 11) & 1) | (((in_reg >> 12) & 1) << 1)) as u8;
+        let edges = pressed & !self.buttons_prev;
+        self.buttons_prev = pressed;
+        if edges == 0 {
+            return;
+        }
+        if self.screen == Screen::Pending && self.pending_req {
+            if edges & 0x1 != 0 {
+                self.decide(proto::decision::APPROVE, now);
+            } else if edges & 0x2 != 0 {
+                self.decide(proto::decision::REJECT, now);
+            }
+        } else {
+            hprintln!("[input] button edges={} ignored in {}", edges, self.screen.label());
+        }
+    }
+
+    fn tick_link(&mut self, now: u32) {
+        self.poll_link(now);
+        self.poll_buttons(now);
+        if !self.connected && now >= self.next_hello_ms {
+            let hello = Message::Hello {
+                ver: proto::VERSION,
+                caps: proto::caps::DISPLAY_1BIT | proto::caps::APPROVAL_BUTTONS,
+                name: "nanowatch",
+            };
+            self.send(&hello);
+            self.next_hello_ms = now + HELLO_RETRY_MS;
         }
     }
 }
 
-fn render_and_dump(state: u8, time: &str, hr: &str) {
-    let mut c = Canvas::new();
-    c.text(70, 36, "P1", 1, true);
-    c.text(142, 36, hr, 1, true);
-    c.text_center(56, time, 4, true);
-    c.text_center(92, "MON 14 DEC", 2, true);
-    c.rect(50, 132, 140, 60, true);
-    c.text(62, 138, "AGENT", 2, true);
-    c.fill(176, 142, 5, 5, true);
-    match state {
-        0 => {
-            c.text(58, 156, "APPROVE?", 2, true);
-            c.text(58, 176, "TOOL CALL 1", 1, true);
-            c.rect(140, 172, 42, 16, true);
-            c.text(152, 176, "OK", 1, true);
-        }
-        1 => {
-            c.text(58, 156, "APPROVED", 2, true);
-            c.text(58, 176, "RUNNING...", 1, true);
-        }
-        _ => {
-            c.text(58, 156, "DONE", 2, true);
-            c.text(58, 176, "3 FILES CHANGED", 1, true);
-        }
-    }
-    c.dump();
-}
-
-fn run_task(task: &mut Task, now: u32, chan: &mut Channel) {
+fn run_task(task: &mut Task, now: u32, chan: &mut Channel, app: &mut App) {
     match task.kind {
         Kind::Heartbeat => hprintln!("[heartbeat] tick {} ms", now),
         Kind::Sensor => {
-            let hr = 62 + (now / 500) % 18;
+            let hr = 62 + (now / HR_SAMPLE_PERIOD_MS) % 18;
             if chan.send(Msg { value: hr as u8 }) {
                 hprintln!("[sensor] hr={} -> ipc", hr);
             } else {
@@ -297,24 +455,19 @@ fn run_task(task: &mut Task, now: u32, chan: &mut Channel) {
             }
         }
         Kind::Ui => match chan.recv() {
-            Some(m) => hprintln!("[ui] rx hr={}", m.value),
+            Some(m) => {
+                app.hr = m.value;
+                hprintln!("[ui] rx hr={}", m.value);
+            }
             None => hprintln!("[ui] idle"),
         },
-        Kind::Agent => match task.runs {
-            1 => {
-                hprintln!("[agent] request: approve tool call #1");
-                render_and_dump(0, "10:09", "HR 63");
+        Kind::Agent => {
+            if app.connected && now >= app.next_status_ms {
+                app.send_status();
+                app.next_status_ms = now + STATUS_PERIOD_MS;
             }
-            3 => {
-                hprintln!("[agent] approved from wrist -> executing");
-                render_and_dump(1, "10:09", "HR 64");
-            }
-            5 => {
-                hprintln!("[agent] done: 3 files changed");
-                render_and_dump(2, "10:10", "HR 65");
-            }
-            _ => {}
-        },
+        }
+        Kind::Link => app.tick_link(now),
     }
     let _ = task.name;
 }
@@ -327,48 +480,37 @@ fn main() -> ! {
     syst.set_reload(CYCLES_PER_MS - 1);
     syst.clear_current();
 
-    hprintln!("[kernel] NanoWatch microkernel v0.2");
+    let mut app = App::new();
+
+    hprintln!("[kernel] NanoWatch microkernel v0.4");
     hprintln!("[kernel] display: 240x240 1-bit, firmware renderer");
-    hprintln!("[kernel] scheduler: 4 static tasks, tickless idle");
+    hprintln!("[kernel] scheduler: 5 static tasks, tickless idle");
+    hprintln!("[kernel] link: uarte0 115200, hmac-sha256-128, strict seq");
+    app.render(0);
 
     let mut tasks = [
         Task::new("heartbeat", Kind::Heartbeat, 250, 250),
-        Task::new("sensor", Kind::Sensor, 500, 500),
-        Task::new("ui", Kind::Ui, 500, 500),
+        Task::new("sensor", Kind::Sensor, HR_SAMPLE_PERIOD_MS, HR_SAMPLE_PERIOD_MS),
+        Task::new("ui", Kind::Ui, HR_SAMPLE_PERIOD_MS, HR_SAMPLE_PERIOD_MS),
         Task::new("agent", Kind::Agent, 500, 500),
+        Task::new("link", Kind::Link, LINK_POLL_MS, LINK_POLL_MS),
     ];
     let mut chan = Channel::new();
 
-    while now_ms() < RUN_MS {
+    loop {
         let now = now_ms();
         for t in tasks.iter_mut() {
             if now >= t.next_ms {
                 t.next_ms += t.period_ms;
                 t.runs += 1;
                 SWITCHES.fetch_add(1, Ordering::SeqCst);
-                run_task(t, now, &mut chan);
+                run_task(t, now, &mut chan, &mut app);
             }
         }
-        if now_ms() >= RUN_MS {
-            break;
-        }
-        let next = tasks.iter().map(|t| t.next_ms).min().unwrap_or(RUN_MS);
+        let next = tasks.iter().map(|t| t.next_ms).min().unwrap_or(now + LINK_POLL_MS);
         let delta = next.saturating_sub(now_ms()).max(1);
         IDLE_SLEEPS.fetch_add(1, Ordering::SeqCst);
         arm_next(&mut syst, delta);
-        asm::wfi();
-    }
-
-    hprintln!("[kernel] ===== P2 summary =====");
-    hprintln!("[kernel] virtual time     : {} ms", now_ms());
-    hprintln!("[kernel] task switches    : {}", SWITCHES.load(Ordering::SeqCst));
-    hprintln!("[kernel] idle sleeps      : {}", IDLE_SLEEPS.load(Ordering::SeqCst));
-    hprintln!("[kernel] timer wakeups    : {}", WAKEUPS.load(Ordering::SeqCst));
-    hprintln!("[kernel] ipc messages     : {}", chan.sent);
-    hprintln!("[kernel] frames rendered  : 3");
-    hprintln!("[kernel] =====================");
-
-    loop {
         asm::wfi();
     }
 }

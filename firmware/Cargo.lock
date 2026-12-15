@@ -101,8 +101,13 @@ dependencies = [
  "cortex-m",
  "cortex-m-rt",
  "cortex-m-semihosting",
+ "nanowatch-proto",
  "panic-halt",
 ]
+
+[[package]]
+name = "nanowatch-proto"
+version = "0.3.0"
 
 [[package]]
 name = "nb"
