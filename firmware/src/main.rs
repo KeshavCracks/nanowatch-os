@@ -207,12 +207,12 @@ impl App {
     }
 
     fn render(&mut self, now: u32) {
+        self.frames += 1;
         let body = match self.screen {
             Screen::Boot => "",
             Screen::Idle => self.status_text_str(),
             _ => self.text_str(),
         };
-        self.frames += 1;
         ui::render(self.screen, now, self.hr, body);
     }
 

@@ -448,8 +448,12 @@ mod tests {
         let m = Message::ToolRequest { req_id: 1, tool: 1, text: "WRITE notes.txt" };
         let mut buf = [0u8; MAX_FRAME];
         let n = write_frame(&KEY, 1, &m, &mut buf).unwrap();
-        let expected = "4e57010501000000150001000000010f5752495445206e6f7465732e747874";
-        assert!(hex(&buf[..22]) == expected, "header/payload mismatch: {}", hex(&buf[..22]));
-        assert_eq!(hex(&buf[..n]), include_str!("../test_vectors/tool_request.hex").trim());
+        let expected = include_str!("../test_vectors/tool_request.hex").trim();
+        assert!(
+            hex(&buf[..n]) == expected,
+            "frame mismatch: got {} expected {}",
+            hex(&buf[..n]),
+            expected
+        );
     }
 }
