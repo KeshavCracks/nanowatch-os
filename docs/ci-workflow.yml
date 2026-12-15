@@ -10,7 +10,18 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: thumbv7em-none-eabihf
+      - name: Protocol tests (Rust no_std crate)
+        run: cargo test --manifest-path firmware/proto/Cargo.toml
       - name: Build firmware
         run: cargo build --release --manifest-path firmware/Cargo.toml
       - name: Flash / RAM budget
         run: python3 tools/size.py firmware/target/thumbv7em-none-eabihf/release/nanowatch-fw --max-flash 16384 --max-ram 8192
+      - name: Bridge tests (protocol + session logic)
+        run: python3 -m unittest discover -s bridge -p 'test_*.py'
+      - name: Renode 1.17.1 portable
+        run: |
+          mkdir -p /tmp/renode
+          curl -L -sS https://github.com/renode/renode/releases/download/v1.17.1/renode-1.17.1.linux-portable.tar.gz \
+            | tar -xz -C /tmp/renode --strip-components=1
+      - name: End-to-end tap-to-approve (Renode)
+        run: python3 tools/e2e.py --renode /tmp/renode/renode --skip-build

@@ -1,2 +1,5 @@
 target/
 *.tar.gz
+__pycache__/
+*.pyc
+firmware/proto/Cargo.lock

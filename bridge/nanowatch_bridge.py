@@ -19,10 +19,15 @@ import shutil
 import socket
 import subprocess
 import sys
-import termios
 import time
-import tty
 from pathlib import Path
+
+try:  # Unix only; the PTY transport is used on Linux/Colab. Tests can import this on Windows.
+    import termios
+    import tty
+except ImportError:  # pragma: no cover
+    termios = None
+    tty = None
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import nanowatch_proto as proto  # noqa: E402
@@ -47,10 +52,11 @@ class PtyTransport:
             time.sleep(0.05)
         self.path = path
         self.fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
-        try:
-            tty.setraw(self.fd)
-        except termios.error:
-            pass
+        if tty is not None:
+            try:
+                tty.setraw(self.fd)
+            except termios.error:
+                pass
 
     def read(self, timeout: float = 0.05) -> bytes:
         try:
@@ -369,11 +375,15 @@ class Bridge:
         decision = None
         deadline = time.monotonic() + timeout
         while decision is None:
-            for typ, fields in list(self.session.events):
-                if typ == proto.APPROVE and fields.get("req_id") == req_id:
-                    self.session.events.remove((typ, fields))
-                    decision = fields["decision"]
-                    break
+            while self.session.events:
+                typ, fields = self.session.events.popleft()
+                if typ == proto.APPROVE:
+                    if fields.get("req_id") == req_id:
+                        decision = fields["decision"]
+                        break
+                    self.log(f"[bridge] ignoring APPROVE for stale request #{fields.get('req_id')}")
+                else:
+                    self.session._handle_background(typ, fields)
             if decision is not None:
                 break
             if on_tick is not None:
@@ -383,10 +393,7 @@ class Bridge:
                 self.log(f"[bridge] timeout waiting for wrist decision on #{req_id}")
                 self.session.send(proto.RESULT, req_id=req_id, ok=False, text="APPROVAL TIMEOUT")
                 return False, False, "APPROVAL TIMEOUT"
-            for typ, fields in self.session.poll(min(0.05, remaining)):
-                if typ == proto.HELLO or typ == proto.STATUS:
-                    self.session._handle_background(typ, fields)
-                # leave APPROVE events in the queue for the loop above
+            self.session.poll(min(0.05, remaining))
 
         if decision == proto.DECISION_REJECT:
             self.log(f"[bridge] wrist REJECTED req #{req_id} -> not executing")

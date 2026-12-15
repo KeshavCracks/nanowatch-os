@@ -1,11 +1,13 @@
-:name: nanowatch-p2
+:name: nanowatch-p4
 using sysbus
 mach create "nanowatch"
 machine LoadPlatformDescription @/content/tools/renode/platforms/cpus/nrf52840.repl
+emulation CreateUartPtyTerminal "uartterm" "/tmp/nanowatch-uart"
+connector Connect sysbus.uart0 uartterm
 machine LoadPlatformDescriptionFromString "semihosting: CPU.SemihostingHandler @ cpu"
 machine LoadPlatformDescriptionFromString "console: UART.SemihostingUart @ semihosting .InputOutputError"
 sysbus.cpu.semihosting.console CreateFileBackend @/content/nanowatch/console.log true
+machine LoadPlatformDescriptionFromString "sw1: Miscellaneous.Button @ gpio0 11 { -> gpio0@11 }"
+machine LoadPlatformDescriptionFromString "sw2: Miscellaneous.Button @ gpio0 12 { -> gpio0@12 }"
 sysbus LoadELF @/content/nanowatch/firmware/target/thumbv7em-none-eabihf/release/nanowatch-fw
 start
-sleep 6
-quit
