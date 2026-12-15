@@ -73,6 +73,10 @@ More detail: [docs/architecture.md](docs/architecture.md) and [docs/protocol.md]
     [input] wrist tap: REJECT req #2 -> tx
     [ui] frame screen=REJECTED hr=65
 
+Firmware-rendered approval screen (decoded from `console.log`):
+
+![P4 approve screen](p4-watch-approve.png)
+
 ## Reproduce
 
     # 1. Rust + Cortex-M target
