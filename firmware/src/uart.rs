@@ -10,7 +10,6 @@ const UARTE0: usize = 0x4000_2000;
 const TASKS_STARTRX: usize = 0x000;
 const TASKS_STOPRX: usize = 0x004;
 const TASKS_STARTTX: usize = 0x008;
-const TASKS_FLUSHRX: usize = 0x02C;
 
 const EVENTS_ENDTX: usize = 0x120;
 
@@ -54,7 +53,6 @@ impl Uart {
             w(CONFIG, 0); // no flow control, no parity
             w(ENABLE, 8); // UARTE enable value
             w(TASKS_STOPRX, 1);
-            w(TASKS_FLUSHRX, 1);
             w(TASKS_STOPRX, 0);
         }
         u.rearm();
@@ -65,10 +63,11 @@ impl Uart {
         self.rx_read = 0;
         unsafe {
             w(TASKS_STOPRX, 1);
-            w(TASKS_FLUSHRX, 1);
+            w(TASKS_STOPRX, 0);
             w(RXD_PTR, addr_of!(RX_BUF) as *const u8 as u32);
             w(RXD_MAXCNT, RX_CAP as u32);
             w(TASKS_STARTRX, 1);
+            w(TASKS_STARTRX, 0);
         }
     }
 
@@ -99,15 +98,19 @@ impl Uart {
             for i in 0..n {
                 *tx.add(i) = data[i];
             }
-            w(EVENTS_ENDTX, 1);
+            // NOTE: Renode's NRF52840_UART treats event registers as plain flags cleared by
+            // writing 0 (the real nRF52 clears by writing 1). Writing 0 works on the model;
+            // a silicon build should use the nRF task/event clear convention instead.
+            w(EVENTS_ENDTX, 0);
             w(TXD_PTR, addr_of!(TX_BUF) as *const u8 as u32);
             w(TXD_MAXCNT, n as u32);
             w(TASKS_STARTTX, 1);
+            w(TASKS_STARTTX, 0);
             let mut spins: u32 = 8_000_000;
             while (r(EVENTS_ENDTX) & 1) == 0 && spins != 0 {
                 spins -= 1;
             }
-            w(EVENTS_ENDTX, 1);
+            w(EVENTS_ENDTX, 0);
         }
     }
 }
